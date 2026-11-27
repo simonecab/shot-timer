@@ -153,11 +153,11 @@ drawSeg();
 const WORKLET=`
 class Det extends AudioWorkletProcessor{
   constructor(){super();this.th=0.3;this.dead=0.08;this.last=-1;this.from=1e9;this.to=1e9;this.blank=[];this.pk=0;this.n=0;
-    this.bFrom=1e9;this.bTo=-1;this.bTh=0.05;this.bDur=0.3;this.eTh=-99;this.pend=null;
+    this.bFrom=1e9;this.bTo=-1;this.bTh=0.05;this.bDur=0.25;this.minG=0.4;this.eTh=-99;this.pend=null;
     this.port.onmessage=e=>{Object.assign(this,e.data);if('from' in e.data){this.last=-1;this.pend=null;}};}
   process(inp){const ch=inp[0]&&inp[0][0];if(!ch)return true;let pk=0;const t0=currentTime,sr=sampleRate;
     for(let i=0;i<ch.length;i++){const a=Math.abs(ch[i]);if(a>pk)pk=a;
-      if(a>=this.bTh){const t=t0+i/sr;if(t>=this.bFrom&&t<=this.bTo){this.bTo=-1;this.from=Math.max(this.from,t+this.bDur+0.15);this.port.postMessage({beep:t});}}
+      if(a>=this.bTh){const t=t0+i/sr;if(t>=this.bFrom&&t<=this.bTo){this.bTo=-1;this.from=t+Math.max(this.minG,this.bDur+0.12);this.port.postMessage({beep:t});}}
       const P=this.pend;
       if(P){P.s+=ch[i]*ch[i];if(++P.n>=P.need){const e=10*Math.log10(P.s/P.n+1e-12);this.pend=null;
           if(e>=this.eTh){this.last=P.t;this.port.postMessage({shot:P.t,e});}else{this.last=P.t;this.port.postMessage({rej:P.t,e});}}}
@@ -180,7 +180,7 @@ async function initAudio(){
   node.port.onmessage=onMsg;pushCfg();
 }
 function pushCfg(){node&&node.port.postMessage({th:thrOf(S.sens),dead:S.dead/1000,eTh:eOn()?S.eTh:-99})}
-const BEEP=0.30;
+const BEEP=0.25,MIN_GAP=0.4; // durata beep; primo colpo valido dopo 0,4 s dal beep sentito
 function beep(at,dur=BEEP,f=S.freq){const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=f;
   g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(0.9,at+0.003);g.gain.setValueAtTime(0.9,at+dur-0.01);g.gain.linearRampToValueAtTime(0,at+dur);
   o.connect(g);g.connect(ctx.destination);o.start(at);o.stop(at+dur+0.02);}
@@ -210,7 +210,7 @@ async function start(){
   Tref=T0+S.lat/1000; // stima, sostituita dal beep realmente sentito dal microfono
   const blank=[];parAt=0;
   if(S.par>0){parAt=T0+S.par;beep(parAt,0.25);blank.push([parAt-0.005,parAt+0.25+0.45]);}
-  node.port.postMessage({from:T0+Math.max(0.5,BEEP+S.lat/1000+0.25),to:1e9,blank,
+  node.port.postMessage({from:T0+S.lat/1000+Math.max(MIN_GAP,BEEP+0.12),to:1e9,blank,minG:MIN_GAP,
     bFrom:T0-0.002,bTo:T0+0.45,bTh:Math.min(0.05,thrOf(S.sens)),bDur:BEEP});
   setMode('standby');lastEvt=T0;tick();
 }
