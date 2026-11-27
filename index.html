@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Shot Timer</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#12161c">
+<style>
+/* Layout: una colonna, display grande in alto, pulsante START enorme a portata di pollice, split sotto. */
+:root{
+  --bg:#f3f4f6; --panel:#ffffff; --fg:#14181f; --mute:#5b6472; --line:#d6dae1;
+  --accent:#d98a00; --accent-fg:#14181f; --go:#1f8a4c; --stop:#c2352b;
+  --mono:ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#12161c; --panel:#1b2129; --fg:#eef1f5; --mute:#97a1b0; --line:#2c343f;
+  --accent:#ffb020; --accent-fg:#12161c; --go:#2fb36a; --stop:#e5534b; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 var(--sans);
+  padding:env(safe-area-inset-top,0) max(16px,env(safe-area-inset-right,0)) env(safe-area-inset-bottom,0) max(16px,env(safe-area-inset-left,0));
+  -webkit-tap-highlight-color:transparent;user-select:none}
+main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px;padding-block:12px 24px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:0;color:var(--mute);font-weight:600}
+.state{font:600 12px var(--sans);letter-spacing:.1em;text-transform:uppercase;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}
+.state[data-s=standby]{color:var(--accent);border-color:var(--accent)}
+.state[data-s=running]{color:var(--go);border-color:var(--go)}
+.display{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.big{font:700 clamp(64px,22vw,120px)/1 var(--mono);font-variant-numeric:tabular-nums;text-align:center;letter-spacing:-.02em}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stat{text-align:center}
+.stat b{display:block;font:700 26px var(--mono);font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.meter{height:8px;border-radius:4px;background:var(--line);position:relative;overflow:hidden;margin-top:12px}
+.meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--go)}
+.meter u{position:absolute;top:0;bottom:0;width:2px;background:var(--stop)}
+#go{appearance:none;border:0;border-radius:16px;height:96px;font:800 32px var(--sans);letter-spacing:.08em;background:var(--accent);color:var(--accent-fg)}
+#go.stop{background:var(--stop);color:#fff}
+#go:focus-visible,button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button.sec{appearance:none;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:12px;height:48px;font:600 15px var(--sans)}
+table{width:100%;border-collapse:collapse;font:16px var(--mono);font-variant-numeric:tabular-nums}
+th{font:600 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{text-align:right;padding:8px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+td .x{appearance:none;border:0;background:none;color:var(--mute);font-size:18px;padding:0 4px}
+.empty{color:var(--mute);text-align:center;padding:14px;font-size:14px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px}
+summary{padding:14px 0;font-weight:600;cursor:pointer}
+.set{display:grid;gap:14px;padding-bottom:16px}
+.set label{display:grid;gap:4px;font-size:14px}
+.set label span{display:flex;justify-content:space-between;color:var(--mute)}
+.set label span output{color:var(--fg);font-family:var(--mono)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.hint{font-size:13px;color:var(--mute);margin:0}
+.hist{display:grid;gap:6px;padding-bottom:14px}
+.hist div{display:flex;justify-content:space-between;font:14px var(--mono);border-bottom:1px solid var(--line);padding:6px 0}
+.err{background:var(--stop);color:#fff;border-radius:10px;padding:10px 12px;font-size:14px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Shot Timer</h1><div class="state" id="state" data-s="idle">pronto</div></header>
+
+  <div id="err" class="err" hidden></div>
+
+  <section class="display">
+    <div class="big" id="big">0.00</div>
+    <div class="stats">
+      <div class="stat"><b id="sCount">0</b><span>colpi</span></div>
+      <div class="stat"><b id="sFirst">-</b><span>primo</span></div>
+      <div class="stat"><b id="sSplit">-</b><span>ultimo split</span></div>
+    </div>
+    <div class="meter" title="Livello microfono e soglia"><i id="lvl"></i><u id="thr"></u></div>
+  </section>
+
+  <button id="go">START</button>
+
+  <section class="display" style="padding:6px 8px">
+    <table>
+      <thead><tr><th>#</th><th>tempo</th><th>split</th><th></th></tr></thead>
+      <tbody id="shots"></tbody>
+    </table>
+    <div class="empty" id="noShots">Nessun colpo. Premi START: dopo il ritardo casuale suona il beep.</div>
+  </section>
+
+  <div class="row2">
+    <button class="sec" id="review">Ripeti beep</button>
+    <button class="sec" id="clear">Azzera</button>
+  </div>
+
+  <details id="setBox">
+    <summary>Impostazioni</summary>
+    <div class="set">
+      <label for="dMin"><span>Ritardo minimo <output id="oMin"></output></span><input id="dMin" type="range" min="0" max="5" step="0.5"></label>
+      <label for="dMax"><span>Ritardo massimo <output id="oMax"></output></span><input id="dMax" type="range" min="0" max="6" step="0.5"></label>
+      <label for="par"><span>Par time (0 = off) <output id="oPar"></output></span><input id="par" type="range" min="0" max="20" step="0.1"></label>
+      <label for="sens"><span>Sensibilit&agrave; <output id="oSens"></output></span><input id="sens" type="range" min="1" max="99" step="1"></label>
+      <p class="hint">La linea rossa sulla barra del livello &egrave; la soglia. Regolala in modo che il rumore di fondo resti sotto e i colpi la superino. Indoor o con poligoni vicini, abbassa la sensibilit&agrave;.</p>
+      <label for="dead"><span>Tempo morto tra colpi <output id="oDead"></output></span><input id="dead" type="range" min="30" max="250" step="5"></label>
+      <p class="hint">Impedisce che eco e riverbero contino come colpi. Split pi&ugrave; brevi di questo valore non vengono rilevati.</p>
+      <label for="freq"><span>Tono beep <output id="oFreq"></output></span><input id="freq" type="range" min="1000" max="4000" step="100"></label>
+      <label for="auto"><span>Stop automatico dopo <output id="oAuto"></output></span><input id="auto" type="range" min="5" max="60" step="5"></label>
+      <label for="lat"><span>Correzione latenza <output id="oLat"></output></span><input id="lat" type="range" min="0" max="300" step="1"></label>
+      <button class="sec" id="cal">Calibra latenza (in silenzio)</button>
+      <p class="hint">La latenza audio del telefono allunga il tempo del primo colpo. La calibrazione suona 3 beep e misura quanto tempo serve al microfono per sentirli. Gli split non sono influenzati.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Storico</summary>
+    <div class="hist" id="hist"></div>
+  </details>
+</main>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const DEF={dMin:1.5,dMax:4,par:0,sens:60,dead:80,freq:2500,auto:20,lat:0};
+let S={...DEF};
+try{Object.assign(S,JSON.parse(localStorage.getItem('st-set')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('st-set',JSON.stringify(S))}catch(e){}};
+const thrOf=s=>Math.pow(10,-(s/99)*2.2); // sens 1..99 -> soglia ~0.98..0.006 (scala log)
+
+const fmt={dMin:v=>v.toFixed(1)+' s',dMax:v=>v.toFixed(1)+' s',par:v=>v?v.toFixed(1)+' s':'off',sens:v=>v,dead:v=>v+' ms',freq:v=>v+' Hz',auto:v=>v+' s',lat:v=>v+' ms'};
+const outId={dMin:'oMin',dMax:'oMax',par:'oPar',sens:'oSens',dead:'oDead',freq:'oFreq',auto:'oAuto',lat:'oLat'};
+for(const k in DEF){const el=$(k);el.value=S[k];$(outId[k]).textContent=fmt[k](+S[k]);
+  el.addEventListener('input',()=>{S[k]=+el.value;
+    if(k==='dMin'&&S.dMin>S.dMax){S.dMax=S.dMin;$('dMax').value=S.dMax;$('oMax').textContent=fmt.dMax(S.dMax)}
+    if(k==='dMax'&&S.dMax<S.dMin){S.dMin=S.dMax;$('dMin').value=S.dMin;$('oMin').textContent=fmt.dMin(S.dMin)}
+    $(outId[k]).textContent=fmt[k](S[k]);save();pushCfg();drawThr();});}
+
+/* ---------- audio ---------- */
+const WORKLET=`
+class Det extends AudioWorkletProcessor{
+  constructor(){super();this.th=0.3;this.dead=0.08;this.last=-1;this.from=1e9;this.to=1e9;this.blank=[];this.pk=0;this.n=0;
+    this.port.onmessage=e=>{Object.assign(this,e.data);if('from' in e.data)this.last=-1;};}
+  process(inp){const ch=inp[0]&&inp[0][0];if(!ch)return true;let pk=0;const t0=currentTime,sr=sampleRate;
+    for(let i=0;i<ch.length;i++){const a=Math.abs(ch[i]);if(a>pk)pk=a;
+      if(a>=this.th){const t=t0+i/sr;
+        if(t>=this.from&&t<=this.to&&t-this.last>=this.dead){let ok=true;for(const b of this.blank){if(t>=b[0]&&t<=b[1]){ok=false;break}}
+          if(ok){this.last=t;this.port.postMessage({shot:t,amp:a});}}}}
+    if(pk>this.pk)this.pk=pk;if(++this.n>=6){this.port.postMessage({level:this.pk});this.pk=0;this.n=0;}
+    return true;}}
+registerProcessor('det',Det);`;
+let ctx=null,node=null,stream=null;
+async function initAudio(){
+  if(ctx){if(ctx.state!=='running')await ctx.resume();return}
+  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const url=URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'}));
+  await ctx.audioWorklet.addModule(url);
+  node=new AudioWorkletNode(ctx,'det',{numberOfInputs:1,numberOfOutputs:1,channelCount:1});
+  const src=ctx.createMediaStreamSource(stream);const mute=ctx.createGain();mute.gain.value=0;
+  src.connect(node);node.connect(mute);mute.connect(ctx.destination);
+  node.port.onmessage=onMsg;pushCfg();
+}
+function pushCfg(){node&&node.port.postMessage({th:thrOf(S.sens),dead:S.dead/1000})}
+const BEEP=0.30;
+function beep(at,dur=BEEP,f=S.freq){const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=f;
+  g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(0.9,at+0.003);g.gain.setValueAtTime(0.9,at+dur-0.01);g.gain.linearRampToValueAtTime(0,at+dur);
+  o.connect(g);g.connect(ctx.destination);o.start(at);o.stop(at+dur+0.02);}
+
+/* ---------- stato ---------- */
+let mode='idle',T0=0,shots=[],lastEvt=0,raf=0,cal=null,parAt=0;
+function setMode(m){mode=m;const st=$('state');st.dataset.s=m;st.textContent={idle:'pronto',standby:'standby',running:'ascolto',cal:'calibrazione'}[m];
+  const g=$('go');g.textContent=m==='idle'?'START':'STOP';g.classList.toggle('stop',m!=='idle');}
+function onMsg(e){const d=e.data;
+  if('level' in d){$('lvl').style.width=Math.min(100,levelPct(d.level))+'%';return}
+  if(cal){cal.hits.push(d.shot);return}
+  if(mode!=='running')return;
+  const t=d.shot-T0-S.lat/1000;
+  shots.push(Math.max(0,t));lastEvt=ctx.currentTime;render();vibe();
+}
+const levelPct=v=>v<=0?0:Math.max(0,(Math.log10(v)+2.4)/2.4*100);
+function drawThr(){$('thr').style.left=levelPct(thrOf(S.sens))+'%'}
+function vibe(){try{navigator.vibrate&&navigator.vibrate(15)}catch(e){}}
+
+async function start(){
+  try{await initAudio()}catch(e){showErr('Microfono non disponibile: '+(e.message||e.name)+'. Consenti l\'accesso al microfono nelle impostazioni del sito.');return}
+  hideErr();shots=[];render();lockWake();
+  const d=S.dMin+Math.random()*Math.max(0,S.dMax-S.dMin);
+  T0=ctx.currentTime+d+0.05;beep(T0);
+  const blank=[];parAt=0;
+  if(S.par>0){parAt=T0+S.par;beep(parAt,0.25);blank.push([parAt-0.005,parAt+0.25+0.06]);}
+  node.port.postMessage({from:T0+BEEP+0.06,to:1e9,blank});
+  setMode('standby');lastEvt=T0;tick();
+}
+function stop(){node&&node.port.postMessage({from:1e9});cancelAnimationFrame(raf);setMode('idle');
+  if(shots.length)saveHist();render();releaseWake();}
+function tick(){raf=requestAnimationFrame(tick);const now=ctx.currentTime;
+  if(mode==='standby'){if(now>=T0){setMode('running')}else{$('big').textContent='0.00';return}}
+  if(mode==='running'){
+    $('big').textContent=(shots.length?shots[shots.length-1]:Math.max(0,now-T0)).toFixed(2);
+    if(now-Math.max(lastEvt,T0,parAt)>S.auto)stop();}}
+
+function render(){
+  const n=shots.length;$('sCount').textContent=n;
+  $('sFirst').textContent=n?shots[0].toFixed(2):'-';
+  $('sSplit').textContent=n>1?(shots[n-1]-shots[n-2]).toFixed(2):'-';
+  if(mode==='idle')$('big').textContent=n?shots[n-1].toFixed(2):'0.00';
+  const tb=$('shots');tb.textContent='';
+  shots.forEach((t,i)=>{const tr=document.createElement('tr');
+    const c=[i+1,t.toFixed(2),i?(t-shots[i-1]).toFixed(2):'-'];
+    c.forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td)});
+    const td=document.createElement('td');const b=document.createElement('button');b.className='x';b.textContent='×';b.title='Elimina (falso colpo)';
+    b.onclick=()=>{shots.splice(i,1);render();if(mode==='idle')rewriteLastHist()};td.appendChild(b);tr.appendChild(td);tb.prepend(tr);});
+  $('noShots').hidden=n>0;
+}
+
+/* ---------- storico ---------- */
+let hist=[];try{hist=JSON.parse(localStorage.getItem('st-hist')||'[]')}catch(e){}
+function saveHist(){hist.unshift({d:Date.now(),s:shots.slice()});hist=hist.slice(0,50);persistHist()}
+function rewriteLastHist(){if(hist[0]){hist[0].s=shots.slice();if(!shots.length)hist.shift();persistHist()}}
+function persistHist(){try{localStorage.setItem('st-hist',JSON.stringify(hist))}catch(e){}drawHist()}
+function drawHist(){const h=$('hist');h.textContent='';
+  if(!hist.length){const p=document.createElement('p');p.className='hint';p.textContent='Nessuna sessione registrata.';h.appendChild(p);return}
+  hist.forEach(r=>{const d=document.createElement('div');const a=document.createElement('span'),b=document.createElement('span');
+    const dt=new Date(r.d);a.textContent=dt.toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit'})+' '+dt.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+    b.textContent=r.s.length+' colpi  '+(r.s.length?r.s[r.s.length-1].toFixed(2):'-');d.append(a,b);
+    d.onclick=()=>{if(mode!=='idle')return;shots=r.s.slice();render()};h.appendChild(d)});}
+
+/* ---------- calibrazione ---------- */
+async function calibrate(){
+  if(mode!=='idle')return;
+  try{await initAudio()}catch(e){showErr('Microfono non disponibile.');return}
+  setMode('cal');$('go').textContent='...';
+  node.port.postMessage({th:0.05,dead:0.5});
+  const res=[];
+  for(let k=0;k<3;k++){cal={hits:[]};const at=ctx.currentTime+0.4;beep(at,0.15);
+    node.port.postMessage({from:at-0.01,to:at+0.6,blank:[]});
+    await new Promise(r=>setTimeout(r,1100));
+    if(cal.hits.length)res.push(cal.hits[0]-at);}
+  cal=null;pushCfg();node.port.postMessage({from:1e9});setMode('idle');
+  if(res.length<2){showErr('Calibrazione fallita: il microfono non ha sentito i beep. Alza il volume e riprova.');return}
+  res.sort((a,b)=>a-b);const ms=Math.round(res[Math.floor(res.length/2)]*1000);
+  if(ms<0||ms>300){showErr('Calibrazione non plausibile ('+ms+' ms). Riprova in silenzio.');return}
+  hideErr();S.lat=ms;$('lat').value=ms;$('oLat').textContent=fmt.lat(ms);save();
+}
+
+/* ---------- varie ---------- */
+let wake=null;
+async function lockWake(){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}
+function releaseWake(){try{wake&&wake.release()}catch(e){}wake=null}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode!=='idle')lockWake()});
+function showErr(m){const e=$('err');e.textContent=m;e.hidden=false}
+function hideErr(){$('err').hidden=true}
+
+$('go').onclick=()=>{if(mode==='idle')start();else if(mode!=='cal')stop()};
+$('clear').onclick=()=>{if(mode!=='idle')return;shots=[];render()};
+$('review').onclick=async()=>{try{await initAudio()}catch(e){return}beep(ctx.currentTime+0.05)};
+$('cal').onclick=calibrate;
+drawThr();render();drawHist();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
