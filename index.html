@@ -50,6 +50,7 @@ th{font:600 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:
 td{text-align:right;padding:8px;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left}
 td .x{appearance:none;border:0;background:none;color:var(--mute);font-size:18px;padding:0 4px}
+.rej{font:13px var(--mono);color:var(--mute);text-align:center;margin-top:8px}
 .empty{color:var(--mute);text-align:center;padding:14px;font-size:14px}
 details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px}
 summary{padding:14px 0;font-weight:600;cursor:pointer}
@@ -79,13 +80,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <div class="stat"><b id="sSplit">-</b><span>ultimo split</span></div>
     </div>
     <div class="meter" title="Livello microfono e soglia"><i id="lvl"></i><u id="thr"></u></div>
+    <div class="rej" id="rej" hidden></div>
   </section>
 
   <button id="go">START</button>
 
   <section class="display" style="padding:6px 8px">
     <table>
-      <thead><tr><th>#</th><th>tempo</th><th>split</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>tempo</th><th>split</th><th>dB</th><th></th></tr></thead>
       <tbody id="shots"></tbody>
     </table>
     <div class="empty" id="noShots">Nessun colpo. Premi START: dopo il ritardo casuale suona il beep.</div>
@@ -103,7 +105,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <label for="dMax"><span>Ritardo massimo <output id="oMax"></output></span><input id="dMax" type="range" min="0" max="6" step="0.5"></label>
       <label for="par"><span>Par time (0 = off) <output id="oPar"></output></span><input id="par" type="range" min="0" max="20" step="0.1"></label>
       <label for="sens"><span>Sensibilit&agrave; <output id="oSens"></output></span><input id="sens" type="range" min="1" max="99" step="1"></label>
-      <p class="hint">La linea rossa sulla barra del livello &egrave; la soglia. Regolala in modo che il rumore di fondo resti sotto e i colpi la superino. Indoor o con poligoni vicini, abbassa la sensibilit&agrave;.</p>
+      <p class="hint">La linea rossa sulla barra del livello &egrave; la soglia di picco che fa partire l'analisi. Al poligono i colpi saturano comunque il microfono: per separare i tuoi da quelli vicini usa la soglia energia.</p>
+      <label for="eTh"><span>Soglia energia <output id="oETh"></output></span><input id="eTh" type="range" min="-40" max="-0.5" step="0.5"></label>
+      <p class="hint">Dopo che un suono supera la sensibilit&agrave;, l'app misura la sua energia nei 10 ms successivi (in dB, 0 = microfono saturo per tutti i 10 ms). Sotto questa soglia il suono viene scartato. I tuoi colpi, vicini al telefono, dovrebbero avere pi&ugrave; energia di quelli delle altre postazioni. Il valore di ogni colpo compare nella colonna dB e l'ultimo scartato sotto il display: usali per regolarla.</p>
       <label for="dead"><span>Tempo morto tra colpi <output id="oDead"></output></span><input id="dead" type="range" min="30" max="250" step="5"></label>
       <p class="hint">Impedisce che eco e riverbero contino come colpi. Split pi&ugrave; brevi di questo valore non vengono rilevati.</p>
       <label for="freq"><span>Tono beep <output id="oFreq"></output></span><input id="freq" type="range" min="1000" max="4000" step="100"></label>
@@ -123,14 +127,15 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const DEF={dMin:1.5,dMax:4,par:0,sens:60,dead:80,freq:2500,auto:20,lat:0};
+const DEF={dMin:1.5,dMax:4,par:0,sens:50,eTh:-40,dead:80,freq:2500,auto:20,lat:0};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('st-set')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('st-set',JSON.stringify(S))}catch(e){}};
-const thrOf=s=>Math.pow(10,-(s/99)*2.2); // sens 1..99 -> soglia ~0.98..0.006 (scala log)
+const thrOf=s=>Math.pow(10,-0.02-(s/99)*1.6); // sens 1..99 -> soglia di picco ~0.94..0.024 (scala log)
+const eOn=()=>S.eTh>-40;
 
-const fmt={dMin:v=>v.toFixed(1)+' s',dMax:v=>v.toFixed(1)+' s',par:v=>v?v.toFixed(1)+' s':'off',sens:v=>v,dead:v=>v+' ms',freq:v=>v+' Hz',auto:v=>v+' s',lat:v=>v+' ms'};
-const outId={dMin:'oMin',dMax:'oMax',par:'oPar',sens:'oSens',dead:'oDead',freq:'oFreq',auto:'oAuto',lat:'oLat'};
+const fmt={dMin:v=>v.toFixed(1)+' s',dMax:v=>v.toFixed(1)+' s',par:v=>v?v.toFixed(1)+' s':'off',sens:v=>v,eTh:v=>v<=-40?'off':v.toFixed(1)+' dB',dead:v=>v+' ms',freq:v=>v+' Hz',auto:v=>v+' s',lat:v=>v+' ms'};
+const outId={dMin:'oMin',dMax:'oMax',par:'oPar',sens:'oSens',eTh:'oETh',dead:'oDead',freq:'oFreq',auto:'oAuto',lat:'oLat'};
 for(const k in DEF){const el=$(k);el.value=S[k];$(outId[k]).textContent=fmt[k](+S[k]);
   el.addEventListener('input',()=>{S[k]=+el.value;
     if(k==='dMin'&&S.dMin>S.dMax){S.dMax=S.dMin;$('dMax').value=S.dMax;$('oMax').textContent=fmt.dMax(S.dMax)}
@@ -141,14 +146,17 @@ for(const k in DEF){const el=$(k);el.value=S[k];$(outId[k]).textContent=fmt[k](+
 const WORKLET=`
 class Det extends AudioWorkletProcessor{
   constructor(){super();this.th=0.3;this.dead=0.08;this.last=-1;this.from=1e9;this.to=1e9;this.blank=[];this.pk=0;this.n=0;
-    this.bFrom=1e9;this.bTo=-1;this.bTh=0.05;this.bDur=0.3;
-    this.port.onmessage=e=>{Object.assign(this,e.data);if('from' in e.data)this.last=-1;};}
+    this.bFrom=1e9;this.bTo=-1;this.bTh=0.05;this.bDur=0.3;this.eTh=-99;this.pend=null;
+    this.port.onmessage=e=>{Object.assign(this,e.data);if('from' in e.data){this.last=-1;this.pend=null;}};}
   process(inp){const ch=inp[0]&&inp[0][0];if(!ch)return true;let pk=0;const t0=currentTime,sr=sampleRate;
     for(let i=0;i<ch.length;i++){const a=Math.abs(ch[i]);if(a>pk)pk=a;
       if(a>=this.bTh){const t=t0+i/sr;if(t>=this.bFrom&&t<=this.bTo){this.bTo=-1;this.from=Math.max(this.from,t+this.bDur+0.15);this.port.postMessage({beep:t});}}
-      if(a>=this.th){const t=t0+i/sr;
+      const P=this.pend;
+      if(P){P.s+=ch[i]*ch[i];if(++P.n>=P.need){const e=10*Math.log10(P.s/P.n+1e-12);this.pend=null;
+          if(e>=this.eTh){this.last=P.t;this.port.postMessage({shot:P.t,e});}else{this.last=P.t;this.port.postMessage({rej:P.t,e});}}}
+      else if(a>=this.th){const t=t0+i/sr;
         if(t>=this.from&&t<=this.to&&t-this.last>=this.dead){let ok=true;for(const b of this.blank){if(t>=b[0]&&t<=b[1]){ok=false;break}}
-          if(ok){this.last=t;this.port.postMessage({shot:t,amp:a});}}}}
+          if(ok)this.pend={t,s:ch[i]*ch[i],n:1,need:Math.round(0.010*sr)};}}}
     if(pk>this.pk)this.pk=pk;if(++this.n>=6){this.port.postMessage({level:this.pk});this.pk=0;this.n=0;}
     return true;}}
 registerProcessor('det',Det);`;
@@ -164,23 +172,24 @@ async function initAudio(){
   src.connect(node);node.connect(mute);mute.connect(ctx.destination);
   node.port.onmessage=onMsg;pushCfg();
 }
-function pushCfg(){node&&node.port.postMessage({th:thrOf(S.sens),dead:S.dead/1000})}
+function pushCfg(){node&&node.port.postMessage({th:thrOf(S.sens),dead:S.dead/1000,eTh:eOn()?S.eTh:-99})}
 const BEEP=0.30;
 function beep(at,dur=BEEP,f=S.freq){const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=f;
   g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(0.9,at+0.003);g.gain.setValueAtTime(0.9,at+dur-0.01);g.gain.linearRampToValueAtTime(0,at+dur);
   o.connect(g);g.connect(ctx.destination);o.start(at);o.stop(at+dur+0.02);}
 
 /* ---------- stato ---------- */
-let mode='idle',T0=0,Tref=0,shots=[],lastEvt=0,raf=0,cal=null,parAt=0;
+let mode='idle',T0=0,Tref=0,shots=[],ens=[],lastEvt=0,raf=0,cal=null,parAt=0;
 function setMode(m){mode=m;const st=$('state');st.dataset.s=m;st.textContent={idle:'pronto',standby:'standby',running:'ascolto',cal:'calibrazione'}[m];
   const g=$('go');g.textContent=m==='idle'?'START':'STOP';g.classList.toggle('stop',m!=='idle');}
 function onMsg(e){const d=e.data;
   if('level' in d){$('lvl').style.width=Math.min(100,levelPct(d.level))+'%';return}
   if('beep' in d){if(!cal){const l=d.beep-T0;if(l>=0&&l<0.5)Tref=d.beep;}return}
+  if('rej' in d){if(mode==='running'){const r=$('rej');r.hidden=false;r.textContent='ultimo scartato: '+d.e.toFixed(1)+' dB a '+Math.max(0,d.rej-Tref).toFixed(2)+' s';}return}
   if(cal){cal.hits.push(d.shot);return}
   if(mode!=='running')return;
   const t=d.shot-Tref;
-  shots.push(Math.max(0,t));lastEvt=ctx.currentTime;render();vibe();
+  shots.push(Math.max(0,t));ens.push(d.e);lastEvt=ctx.currentTime;render();vibe();
 }
 const levelPct=v=>v<=0?0:Math.max(0,(Math.log10(v)+2.4)/2.4*100);
 function drawThr(){$('thr').style.left=levelPct(thrOf(S.sens))+'%'}
@@ -188,7 +197,7 @@ function vibe(){try{navigator.vibrate&&navigator.vibrate(15)}catch(e){}}
 
 async function start(){
   try{await initAudio()}catch(e){showErr('Microfono non disponibile: '+(e.message||e.name)+'. Consenti l\'accesso al microfono nelle impostazioni del sito.');return}
-  hideErr();shots=[];render();lockWake();
+  hideErr();shots=[];ens=[];$('rej').hidden=true;render();lockWake();
   const d=S.dMin+Math.random()*Math.max(0,S.dMax-S.dMin);
   T0=ctx.currentTime+d+0.05;beep(T0);
   Tref=T0+S.lat/1000; // stima, sostituita dal beep realmente sentito dal microfono
@@ -213,31 +222,31 @@ function render(){
   if(mode==='idle')$('big').textContent=n?shots[n-1].toFixed(2):'0.00';
   const tb=$('shots');tb.textContent='';
   shots.forEach((t,i)=>{const tr=document.createElement('tr');
-    const c=[i+1,t.toFixed(2),i?(t-shots[i-1]).toFixed(2):'-'];
+    const c=[i+1,t.toFixed(2),i?(t-shots[i-1]).toFixed(2):'-',ens[i]!=null?ens[i].toFixed(1):'-'];
     c.forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.appendChild(td)});
     const td=document.createElement('td');const b=document.createElement('button');b.className='x';b.textContent='×';b.title='Elimina (falso colpo)';
-    b.onclick=()=>{shots.splice(i,1);render();if(mode==='idle')rewriteLastHist()};td.appendChild(b);tr.appendChild(td);tb.prepend(tr);});
+    b.onclick=()=>{shots.splice(i,1);ens.splice(i,1);render();if(mode==='idle')rewriteLastHist()};td.appendChild(b);tr.appendChild(td);tb.prepend(tr);});
   $('noShots').hidden=n>0;
 }
 
 /* ---------- storico ---------- */
 let hist=[];try{hist=JSON.parse(localStorage.getItem('st-hist')||'[]')}catch(e){}
-function saveHist(){hist.unshift({d:Date.now(),s:shots.slice()});hist=hist.slice(0,50);persistHist()}
-function rewriteLastHist(){if(hist[0]){hist[0].s=shots.slice();if(!shots.length)hist.shift();persistHist()}}
+function saveHist(){hist.unshift({d:Date.now(),s:shots.slice(),e:ens.slice()});hist=hist.slice(0,50);persistHist()}
+function rewriteLastHist(){if(hist[0]){hist[0].s=shots.slice();hist[0].e=ens.slice();if(!shots.length)hist.shift();persistHist()}}
 function persistHist(){try{localStorage.setItem('st-hist',JSON.stringify(hist))}catch(e){}drawHist()}
 function drawHist(){const h=$('hist');h.textContent='';
   if(!hist.length){const p=document.createElement('p');p.className='hint';p.textContent='Nessuna sessione registrata.';h.appendChild(p);return}
   hist.forEach(r=>{const d=document.createElement('div');const a=document.createElement('span'),b=document.createElement('span');
     const dt=new Date(r.d);a.textContent=dt.toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit'})+' '+dt.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
     b.textContent=r.s.length+' colpi  '+(r.s.length?r.s[r.s.length-1].toFixed(2):'-');d.append(a,b);
-    d.onclick=()=>{if(mode!=='idle')return;shots=r.s.slice();render()};h.appendChild(d)});}
+    d.onclick=()=>{if(mode!=='idle')return;shots=r.s.slice();ens=(r.e||[]).slice();render()};h.appendChild(d)});}
 
 /* ---------- calibrazione ---------- */
 async function calibrate(){
   if(mode!=='idle')return;
   try{await initAudio()}catch(e){showErr('Microfono non disponibile.');return}
   setMode('cal');$('go').textContent='...';
-  node.port.postMessage({th:0.05,dead:0.5});
+  node.port.postMessage({th:0.05,dead:0.5,eTh:-99});
   const res=[];
   for(let k=0;k<3;k++){cal={hits:[]};const at=ctx.currentTime+0.4;beep(at,0.15);
     node.port.postMessage({from:at-0.01,to:at+0.6,blank:[],bTo:-1});
@@ -259,7 +268,7 @@ function showErr(m){const e=$('err');e.textContent=m;e.hidden=false}
 function hideErr(){$('err').hidden=true}
 
 $('go').onclick=()=>{if(mode==='idle')start();else if(mode!=='cal')stop()};
-$('clear').onclick=()=>{if(mode!=='idle')return;shots=[];render()};
+$('clear').onclick=()=>{if(mode!=='idle')return;shots=[];ens=[];render()};
 $('review').onclick=async()=>{try{await initAudio()}catch(e){return}beep(ctx.currentTime+0.05)};
 $('cal').onclick=calibrate;
 (()=>{const d=new Date(document.lastModified); // GitHub Pages invia Last-Modified = data di pubblicazione
