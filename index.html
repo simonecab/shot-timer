@@ -109,7 +109,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <label for="auto"><span>Stop automatico dopo <output id="oAuto"></output></span><input id="auto" type="range" min="5" max="60" step="5"></label>
       <label for="lat"><span>Correzione latenza <output id="oLat"></output></span><input id="lat" type="range" min="0" max="300" step="1"></label>
       <button class="sec" id="cal">Calibra latenza (in silenzio)</button>
-      <p class="hint">La latenza audio del telefono allunga il tempo del primo colpo. La calibrazione suona 3 beep e misura quanto tempo serve al microfono per sentirli. Gli split non sono influenzati.</p>
+      <p class="hint">Normalmente non serve: i tempi partono dall'istante in cui il microfono sente il beep, quindi la latenza audio si annulla. Questo valore si usa solo se il beep non viene sentito (volume basso, rumore forte). Gli split non sono influenzati.</p>
     </div>
   </details>
 
@@ -140,9 +140,11 @@ for(const k in DEF){const el=$(k);el.value=S[k];$(outId[k]).textContent=fmt[k](+
 const WORKLET=`
 class Det extends AudioWorkletProcessor{
   constructor(){super();this.th=0.3;this.dead=0.08;this.last=-1;this.from=1e9;this.to=1e9;this.blank=[];this.pk=0;this.n=0;
+    this.bFrom=1e9;this.bTo=-1;this.bTh=0.05;this.bDur=0.3;
     this.port.onmessage=e=>{Object.assign(this,e.data);if('from' in e.data)this.last=-1;};}
   process(inp){const ch=inp[0]&&inp[0][0];if(!ch)return true;let pk=0;const t0=currentTime,sr=sampleRate;
     for(let i=0;i<ch.length;i++){const a=Math.abs(ch[i]);if(a>pk)pk=a;
+      if(a>=this.bTh){const t=t0+i/sr;if(t>=this.bFrom&&t<=this.bTo){this.bTo=-1;this.from=Math.max(this.from,t+this.bDur+0.15);this.port.postMessage({beep:t});}}
       if(a>=this.th){const t=t0+i/sr;
         if(t>=this.from&&t<=this.to&&t-this.last>=this.dead){let ok=true;for(const b of this.blank){if(t>=b[0]&&t<=b[1]){ok=false;break}}
           if(ok){this.last=t;this.port.postMessage({shot:t,amp:a});}}}}
@@ -168,14 +170,15 @@ function beep(at,dur=BEEP,f=S.freq){const o=ctx.createOscillator(),g=ctx.createG
   o.connect(g);g.connect(ctx.destination);o.start(at);o.stop(at+dur+0.02);}
 
 /* ---------- stato ---------- */
-let mode='idle',T0=0,shots=[],lastEvt=0,raf=0,cal=null,parAt=0;
+let mode='idle',T0=0,Tref=0,shots=[],lastEvt=0,raf=0,cal=null,parAt=0;
 function setMode(m){mode=m;const st=$('state');st.dataset.s=m;st.textContent={idle:'pronto',standby:'standby',running:'ascolto',cal:'calibrazione'}[m];
   const g=$('go');g.textContent=m==='idle'?'START':'STOP';g.classList.toggle('stop',m!=='idle');}
 function onMsg(e){const d=e.data;
   if('level' in d){$('lvl').style.width=Math.min(100,levelPct(d.level))+'%';return}
+  if('beep' in d){if(!cal){const l=d.beep-T0;if(l>=0&&l<0.5)Tref=d.beep;}return}
   if(cal){cal.hits.push(d.shot);return}
   if(mode!=='running')return;
-  const t=d.shot-T0-S.lat/1000;
+  const t=d.shot-Tref;
   shots.push(Math.max(0,t));lastEvt=ctx.currentTime;render();vibe();
 }
 const levelPct=v=>v<=0?0:Math.max(0,(Math.log10(v)+2.4)/2.4*100);
@@ -187,9 +190,11 @@ async function start(){
   hideErr();shots=[];render();lockWake();
   const d=S.dMin+Math.random()*Math.max(0,S.dMax-S.dMin);
   T0=ctx.currentTime+d+0.05;beep(T0);
+  Tref=T0+S.lat/1000; // stima, sostituita dal beep realmente sentito dal microfono
   const blank=[];parAt=0;
-  if(S.par>0){parAt=T0+S.par;beep(parAt,0.25);blank.push([parAt-0.005,parAt+0.25+0.06]);}
-  node.port.postMessage({from:T0+BEEP+0.06,to:1e9,blank});
+  if(S.par>0){parAt=T0+S.par;beep(parAt,0.25);blank.push([parAt-0.005,parAt+0.25+0.45]);}
+  node.port.postMessage({from:T0+Math.max(0.5,BEEP+S.lat/1000+0.25),to:1e9,blank,
+    bFrom:T0-0.002,bTo:T0+0.45,bTh:Math.min(0.05,thrOf(S.sens)),bDur:BEEP});
   setMode('standby');lastEvt=T0;tick();
 }
 function stop(){node&&node.port.postMessage({from:1e9});cancelAnimationFrame(raf);setMode('idle');
@@ -234,7 +239,7 @@ async function calibrate(){
   node.port.postMessage({th:0.05,dead:0.5});
   const res=[];
   for(let k=0;k<3;k++){cal={hits:[]};const at=ctx.currentTime+0.4;beep(at,0.15);
-    node.port.postMessage({from:at-0.01,to:at+0.6,blank:[]});
+    node.port.postMessage({from:at-0.01,to:at+0.6,blank:[],bTo:-1});
     await new Promise(r=>setTimeout(r,1100));
     if(cal.hits.length)res.push(cal.hits[0]-at);}
   cal=null;pushCfg();node.port.postMessage({from:1e9});setMode('idle');
