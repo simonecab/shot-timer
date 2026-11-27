@@ -27,6 +27,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 var(--sans);
 main{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:14px;padding-block:12px 24px}
 header{display:flex;justify-content:space-between;align-items:center}
 h1{font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:0;color:var(--mute);font-weight:600}
+.build{font:500 12px var(--mono);letter-spacing:0;text-transform:none;margin-left:6px}
 .state{font:600 12px var(--sans);letter-spacing:.1em;text-transform:uppercase;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mute)}
 .state[data-s=standby]{color:var(--accent);border-color:var(--accent)}
 .state[data-s=running]{color:var(--go);border-color:var(--go)}
@@ -66,7 +67,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <header><h1>Shot Timer</h1><div class="state" id="state" data-s="idle">pronto</div></header>
+  <header><h1>Shot Timer <span class="build" id="build">27/11/2026 19:33</span></h1><div class="state" id="state" data-s="idle">pronto</div></header>
 
   <div id="err" class="err" hidden></div>
 
