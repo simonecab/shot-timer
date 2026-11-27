@@ -67,7 +67,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 </head>
 <body>
 <main>
-  <header><h1>Shot Timer <span class="build" id="build">27/11/2026 19:33</span></h1><div class="state" id="state" data-s="idle">pronto</div></header>
+  <header><h1>Shot Timer <span class="build" id="build">27/11/2026 19:40</span></h1><div class="state" id="state" data-s="idle">pronto</div></header>
 
   <div id="err" class="err" hidden></div>
 
@@ -262,6 +262,8 @@ $('go').onclick=()=>{if(mode==='idle')start();else if(mode!=='cal')stop()};
 $('clear').onclick=()=>{if(mode!=='idle')return;shots=[];render()};
 $('review').onclick=async()=>{try{await initAudio()}catch(e){return}beep(ctx.currentTime+0.05)};
 $('cal').onclick=calibrate;
+(()=>{const d=new Date(document.lastModified); // GitHub Pages invia Last-Modified = data di pubblicazione
+  if(!isNaN(d)&&Date.now()-d>5000)$('build').textContent=d.toLocaleString('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',','');})();
 drawThr();render();drawHist();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
