@@ -51,6 +51,9 @@ td{text-align:right;padding:8px;border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left}
 td .x{appearance:none;border:0;background:none;color:var(--mute);font-size:18px;padding:0 4px}
 .rej{font:13px var(--mono);color:var(--mute);text-align:center;margin-top:8px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.seg button{appearance:none;border:0;background:none;color:var(--mute);height:44px;font:600 15px var(--sans)}
+.seg button[aria-checked=true]{background:var(--fg);color:var(--bg)}
 .empty{color:var(--mute);text-align:center;padding:14px;font-size:14px}
 details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:0 14px}
 summary{padding:14px 0;font-weight:600;cursor:pointer}
@@ -83,6 +86,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
     <div class="rej" id="rej" hidden></div>
   </section>
 
+  <div class="seg" role="radiogroup" aria-label="Ritardo del beep">
+    <button id="d3" role="radio">Beep dopo 3 s</button><button id="d0" role="radio">Immediato</button>
+  </div>
   <button id="go">START</button>
 
   <section class="display" style="padding:6px 8px">
@@ -90,7 +96,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
       <thead><tr><th>#</th><th>tempo</th><th>split</th><th>dB</th><th></th></tr></thead>
       <tbody id="shots"></tbody>
     </table>
-    <div class="empty" id="noShots">Nessun colpo. Premi START: dopo il ritardo casuale suona il beep.</div>
+    <div class="empty" id="noShots">Nessun colpo. Premi START e attendi il beep.</div>
   </section>
 
   <div class="row2">
@@ -101,8 +107,6 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <details id="setBox">
     <summary>Impostazioni</summary>
     <div class="set">
-      <label for="dMin"><span>Ritardo minimo <output id="oMin"></output></span><input id="dMin" type="range" min="0" max="5" step="0.5"></label>
-      <label for="dMax"><span>Ritardo massimo <output id="oMax"></output></span><input id="dMax" type="range" min="0" max="6" step="0.5"></label>
       <label for="par"><span>Par time (0 = off) <output id="oPar"></output></span><input id="par" type="range" min="0" max="20" step="0.1"></label>
       <label for="sens"><span>Sensibilit&agrave; <output id="oSens"></output></span><input id="sens" type="range" min="1" max="99" step="1"></label>
       <p class="hint">La linea rossa sulla barra del livello &egrave; la soglia di picco che fa partire l'analisi. Al poligono i colpi saturano comunque il microfono: per separare i tuoi da quelli vicini usa la soglia energia.</p>
@@ -127,20 +131,23 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const DEF={dMin:1.5,dMax:4,par:0,sens:50,eTh:-40,dead:80,freq:2500,auto:20,lat:0};
+const DEF={par:0,sens:50,eTh:-40,dead:80,freq:2500,auto:20,lat:0};
 let S={...DEF};
 try{Object.assign(S,JSON.parse(localStorage.getItem('st-set')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('st-set',JSON.stringify(S))}catch(e){}};
 const thrOf=s=>Math.pow(10,-0.02-(s/99)*1.6); // sens 1..99 -> soglia di picco ~0.94..0.024 (scala log)
 const eOn=()=>S.eTh>-40;
 
-const fmt={dMin:v=>v.toFixed(1)+' s',dMax:v=>v.toFixed(1)+' s',par:v=>v?v.toFixed(1)+' s':'off',sens:v=>v,eTh:v=>v<=-40?'off':v.toFixed(1)+' dB',dead:v=>v+' ms',freq:v=>v+' Hz',auto:v=>v+' s',lat:v=>v+' ms'};
-const outId={dMin:'oMin',dMax:'oMax',par:'oPar',sens:'oSens',eTh:'oETh',dead:'oDead',freq:'oFreq',auto:'oAuto',lat:'oLat'};
+const fmt={par:v=>v?v.toFixed(1)+' s':'off',sens:v=>v,eTh:v=>v<=-40?'off':v.toFixed(1)+' dB',dead:v=>v+' ms',freq:v=>v+' Hz',auto:v=>v+' s',lat:v=>v+' ms'};
+const outId={par:'oPar',sens:'oSens',eTh:'oETh',dead:'oDead',freq:'oFreq',auto:'oAuto',lat:'oLat'};
 for(const k in DEF){const el=$(k);el.value=S[k];$(outId[k]).textContent=fmt[k](+S[k]);
   el.addEventListener('input',()=>{S[k]=+el.value;
-    if(k==='dMin'&&S.dMin>S.dMax){S.dMax=S.dMin;$('dMax').value=S.dMax;$('oMax').textContent=fmt.dMax(S.dMax)}
-    if(k==='dMax'&&S.dMax<S.dMin){S.dMin=S.dMax;$('dMin').value=S.dMin;$('oMin').textContent=fmt.dMin(S.dMin)}
     $(outId[k]).textContent=fmt[k](S[k]);save();pushCfg();drawThr();});}
+
+function drawSeg(){$('d3').setAttribute('aria-checked',!S.imm);$('d0').setAttribute('aria-checked',!!S.imm)}
+$('d3').onclick=()=>{if(mode!=='idle')return;S.imm=false;save();drawSeg()};
+$('d0').onclick=()=>{if(mode!=='idle')return;S.imm=true;save();drawSeg()};
+drawSeg();
 
 /* ---------- audio ---------- */
 const WORKLET=`
@@ -198,7 +205,7 @@ function vibe(){try{navigator.vibrate&&navigator.vibrate(15)}catch(e){}}
 async function start(){
   try{await initAudio()}catch(e){showErr('Microfono non disponibile: '+(e.message||e.name)+'. Consenti l\'accesso al microfono nelle impostazioni del sito.');return}
   hideErr();shots=[];ens=[];$('rej').hidden=true;render();lockWake();
-  const d=S.dMin+Math.random()*Math.max(0,S.dMax-S.dMin);
+  const d=S.imm?0.1:3;
   T0=ctx.currentTime+d+0.05;beep(T0);
   Tref=T0+S.lat/1000; // stima, sostituita dal beep realmente sentito dal microfono
   const blank=[];parAt=0;
